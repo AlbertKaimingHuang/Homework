@@ -14,14 +14,23 @@ def find_topo_sort(node_list: List[Value]) -> List[Value]:
     因此我们得到了一个拓扑排序。
     """
     ## 请于此填写你的代码
-    raise NotImplementedError()
+    visited = set()
+    topo_order = []
+    for node in node_list:
+        topo_sort_dfs(node, visited, topo_order)
+    return topo_order
     
 
 
 def topo_sort_dfs(node, visited, topo_order):
     """Post-order DFS"""
     ## 请于此填写你的代码
-    raise NotImplementedError()
+    if node in visited:
+        return
+    visited.add(node)
+    for input_node in node.inputs:
+        topo_sort_dfs(input_node, visited, topo_order)
+    topo_order.append(node)
     
 
 def compute_gradient_of_variables(output_tensor, out_grad):
@@ -40,7 +49,17 @@ def compute_gradient_of_variables(output_tensor, out_grad):
     reverse_topo_order = list(reversed(find_topo_sort([output_tensor])))
 
     ## 请于此填写你的代码
-    raise NotImplementedError()
+    for node in reverse_topo_order:
+        grad_list = node_to_output_grads_list[node]
+        total_grad = grad_list[0]
+        for grad in grad_list[1:]:
+            total_grad = total_grad + grad
+        node.grad = total_grad
+
+        if node.is_leaf(): continue
+        input_grads = node.op.gradient_as_tuple(node.grad, node)
+        for input_node, input_grad in zip(node.inputs, input_grads):
+            node_to_output_grads_list.setdefault(input_node, []).append(input_grad)
     
 
 
