@@ -20,7 +20,7 @@ def parse_mnist():
     但需要使得输出包括X_tr, y_tr和X_te, y_te
     """
     ## 请于此填写你的代码
-    train_data = MNIST(root="./data", train=True, downloat=True)
+    train_data = MNIST(root="./data", train=True, download=True)
     X_tr = train_data.data.numpy().reshape(-1, 784).astype(np.float32) / 255.0
     y_tr = train_data.targets.numpy()
 
@@ -48,7 +48,7 @@ def set_structure(n, hidden_dim, k):
     ## 请于此填写你的代码
     W1 = ((np.random.randn(n, hidden_dim))/np.sqrt(hidden_dim)).astype(np.float32)
     W2 = (np.random.randn(hidden_dim, k)/np.sqrt(k)).astype(np.float32)
-    return W1, W2
+    return [W1, W2]
 
 def forward(X, weights):
     """
@@ -119,7 +119,26 @@ def SGD_epoch(X, y, weights, lr = 0.1, batch=100):
         None
     """
     ## 请于此填写你的代码
-    raise NotImplementedError()
+    W1, W2 = weights
+    for start in range(0, len(X), batch):
+        Xb = X[start:start + batch]
+        yb = y[start:start + batch]
+        logits = forward(Xb, weights)
+        hidden = np.maximum(Xb @ W1, 0.0)
+
+        scores = logits - logits.max(axis=1, keepdims=True)
+        d_logits = np.exp(scores)
+        d_logits /= d_logits.sum(axis=1, keepdims=True)
+        d_logits[np.arange(len(yb)), yb] -= 1
+        d_logits /= len(yb)
+        gW2 = hidden.T @ d_logits
+        d_hidden = d_logits @ W2.T
+        gW1 = Xb.T @ (d_hidden * (hidden > 0))
+        W1[...] -= lr * gW1
+        W2[...] -= lr * gW2
+
+
+
 
 def Adam_epoch(X, y, weights, lr = 0.1, batch=100, beta1=0.9, beta2=0.999):
     """ 
@@ -149,7 +168,29 @@ def Adam_epoch(X, y, weights, lr = 0.1, batch=100, beta1=0.9, beta2=0.999):
         None
     """
     ## 请于此填写你的代码
-    raise NotImplementedError()
+    W1, W2 = weights
+    moments = [np.zeros_like(W) for W in weights]
+    squares = [np.zeros_like(W) for W in weights]
+    for t, start in enumerate(range(0, len(X), batch), start=1):
+        Xb = X[start:start + batch]
+        yb = y[start:start + batch]
+        logits = forward(Xb, weights)
+        hidden = np.maximum(Xb @ W1, 0.0)
+
+        scores = logits - logits.max(axis=1, keepdims=True)
+        d_logits = np.exp(scores)
+        d_logits /= d_logits.sum(axis=1, keepdims=True)
+        d_logits[np.arange(len(yb)), yb] -= 1
+        d_logits /= len(yb)
+        gW2 = hidden.T @ d_logits
+        d_hidden = d_logits @ W2.T
+        gW1 = Xb.T @ (d_hidden * (hidden > 0))
+        for W, g, m, v in zip(weights, (gW1, gW2), moments, squares):
+            m[...] = beta1 * m + (1 - beta1) * g
+            v[...] = beta2 * v + (1 - beta2) * g**2
+            m_hat = m / (1 - beta1**t)
+            v_hat = v / (1 - beta2**t)
+            W[...] -= lr * m_hat / (np.sqrt(v_hat) + 1e-7)
 
 
 def loss_err(h,y):
