@@ -185,6 +185,16 @@ class TensorOp(Op):
     def __call__(self, *args):
         return Tensor.make_from_op(self, args)
 
+def sumToShape(grad, shape):
+    extra_dims = len(grad.shape)-len(shape)
+    aligned_shape=(1,)*extra_dims+shape
+    axes=tuple(axis for axis, (original, expanded) in enumerate(zip(aligned_shape, grad.shape))
+               if original == 1 and expanded != 1)
+    if axes:
+        grad = grad.sum(axes)
+    if grad.shape != shape:
+        grad = grad.reshape(shape)
+    return grad
 
 class EWiseAdd(TensorOp):
     def compute(self, a: np.ndarray, b: np.ndarray):
@@ -240,7 +250,6 @@ class MulScalar(TensorOp):
 def mul_scalar(a, scalar):
     return MulScalar(scalar)(a)
 
-
 class PowerScalar(TensorOp):
     """逐点乘方，用标量做指数"""
 
@@ -249,12 +258,15 @@ class PowerScalar(TensorOp):
 
     def compute(self, a: np.ndarray) -> np.ndarray:
         ## 请于此填写你的代码
-        raise NotImplementedError()
+        return np.asarray(a**self.scalar)
         
 
     def gradient(self, out_grad, node):
         ## 请于此填写你的代码
-        raise NotImplementedError()
+        if self.scalar == 0:
+            return out_grad*0
+        new_node = node.inputs[0]
+        return out_grad*self.scalar*(new_node**(self.scalar-1))
         
 
 
@@ -288,12 +300,15 @@ class EWiseDiv(TensorOp):
 
     def compute(self, a, b):
         ## 请于此填写你的代码
-        raise NotImplementedError()
+        return np.asarray(a/b)
         
 
     def gradient(self, out_grad, node):
         ## 请于此填写你的代码
-        raise NotImplementedError()
+        a, b = node.inputs
+        grad_a = out_grad/b
+        grad_b = -out_grad*a/(b**2)
+        return sumToShape(grad_a, a.shape), sumToShape(grad_b, b.shape)
         
 
 
@@ -307,12 +322,12 @@ class DivScalar(TensorOp):
 
     def compute(self, a):
         ## 请于此填写你的代码
-        raise NotImplementedError()
+        return np.asarray(a/self.scalar)
         
 
     def gradient(self, out_grad, node):
         ## 请于此填写你的代码
-        raise NotImplementedError()
+        return out_grad/self.scalar
         
 
 
@@ -326,12 +341,14 @@ class Transpose(TensorOp):
 
     def compute(self, a):
         ## 请于此填写你的代码
-        raise NotImplementedError()
+        if self.axes is None:
+            return np.swapaxes(a, -2, -1) if a.ndim >= 2 else a
+        return np.swapaxes(a, *self.axes)
         
 
     def gradient(self, out_grad, node):
         ## 请于此填写你的代码
-        raise NotImplementedError()
+        return out_grad.transpose(self.axes)
         
 
 
@@ -345,12 +362,12 @@ class Reshape(TensorOp):
 
     def compute(self, a):
         ## 请于此填写你的代码
-        raise NotImplementedError()
+        return np.reshape(a, self.shape)
         
 
     def gradient(self, out_grad, node):
         ## 请于此填写你的代码
-        raise NotImplementedError()
+        return out_grad.reshape(node.inputs[0].shape)
         
 
 
@@ -364,12 +381,12 @@ class BroadcastTo(TensorOp):
 
     def compute(self, a):
         ## 请于此填写你的代码
-        raise NotImplementedError()
+        return np.broadcast_to(a, self.shape)
         
 
     def gradient(self, out_grad, node):
         ## 请于此填写你的代码
-        raise NotImplementedError()
+        return sumToShape(out_grad, node.inputs[0].shape)
         
 
 
@@ -383,12 +400,19 @@ class Summation(TensorOp):
 
     def compute(self, a):
         ## 请于此填写你的代码
-        raise NotImplementedError()
+        return np.asarray(np.sum(a, axis=self.axes))
         
 
     def gradient(self, out_grad, node):
         ## 请于此填写你的代码
-        raise NotImplementedError()
+        shape = node.inputs[0].shape
+        if self.axes is None or not shape:
+            return out_grad.broadcast_to(shape)
+        axes = (self.axes,)if isinstance(self.axes, (int, np.integer)) else self.axes
+        reduced_axes = {axis%len(shape)for axis in axes}
+        expanded_shape = tuple(1 if axis in reduced_axes else size for axis, size in enumerate(shape))
+
+        return out_grad.reshape(expanded_shape).broadcast_to(shape)
         
 
 
@@ -399,12 +423,28 @@ def summation(a, axes=None):
 class MatMul(TensorOp):
     def compute(self, a, b):
         ## 请于此填写你的代码
-        raise NotImplementedError()
+        return np.asarray(np.matmul(a, b))
         
 
     def gradient(self, out_grad, node):
         ## 请于此填写你的代码
-        raise NotImplementedError()
+        a, b = node.inputs
+        a_shape, b_shape = a.shape, b.shape
+
+        if len(b_shape) == 1:
+            b = b.reshape((b_shape[0], 1))
+            out_grad = out_grad.reshape(out_grad.shape + (1,))
+        if len(a_shape) == 1:
+            a = a.reshape((1, a_shape[0]))
+            out_grad = out_grad.reshape(out_grad.shape[:-1] + (1, out_grad.shape[-1]))
+        grad_a = sumToShape(out_grad @ b.transpose(), a.shape)
+        grad_b = sumToShape(a.transpose() @ out_grad, b.shape)
+
+        if grad_a.shape != a_shape:
+            grad_a = grad_a.reshape(a_shape)
+        if grad_b.shape != b_shape:
+            grad_b = grad_b.reshape(b_shape)
+        return grad_a, grad_b
         
 
 
@@ -415,12 +455,12 @@ def matmul(a, b):
 class Negate(TensorOp):
     def compute(self, a):
         ## 请于此填写你的代码
-        raise NotImplementedError()
+        return np.asarray(-a)
         
 
     def gradient(self, out_grad, node):
         ## 请于此填写你的代码
-        raise NotImplementedError()
+        return -out_grad
         
 
 
@@ -431,12 +471,12 @@ def negate(a):
 class Log(TensorOp):
     def compute(self, a):
         ## 请于此填写你的代码
-        return np.log(a)
+        return np.asarray(np.log(a))
         
 
     def gradient(self, out_grad, node):
         ## 请于此填写你的代码
-        raise NotImplementedError()
+        return out_grad/node.inputs[0]
         
 
 
@@ -447,12 +487,12 @@ def log(a):
 class Exp(TensorOp):
     def compute(self, a):
         ## 请于此填写你的代码
-        raise NotImplementedError()
+        return np.asarray(np.exp(a))
         
 
     def gradient(self, out_grad, node):
         ## 请于此填写你的代码
-        raise NotImplementedError()
+        return out_grad*node
         
 
 
@@ -463,12 +503,13 @@ def exp(a):
 class ReLU(TensorOp):
     def compute(self, a):
         ## 请于此填写你的代码
-        raise NotImplementedError()
+        return np.asarray(np.maximum(a, 0))
         
 
     def gradient(self, out_grad, node):
         ## 请于此填写你的代码
-        raise NotImplementedError()
+        a = Tensor.make_const(node.inputs[0].realize_cached_data()>0)
+        return out_grad*a
         
 
 
